@@ -209,6 +209,7 @@ final class BoardModel {
             let file = try JSONDecoder().decode(BoardFile.self, from: data)
             strokes = file.strokes; redoStack = []; current = nil
             bg = file.background
+            boardSize = CGSize(width: file.width, height: file.height)
             fileURL = url
             if let m = try? Data(contentsOf: url.appendingPathComponent("meta.json")) {
                 let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601

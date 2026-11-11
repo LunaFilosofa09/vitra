@@ -8,6 +8,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { textToStrokes, measure } from "./font.js";
 
 const HOME = os.homedir();
 const EXTRA_DIRS = (process.env.VITRA_DIRS || "").split(":").filter(Boolean);
@@ -165,6 +167,97 @@ server.registerTool("get_vectors", {
   });
   const bg = b.background === "dots" ? `<rect width="100%" height="100%" fill="#fff"/>` : "";
   return text(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.round(b.width)} ${Math.round(b.height)}" fill="none" stroke-linecap="round" stroke-linejoin="round">${bg}${paths.join("")}</svg>`);
+});
+
+// ---------- Escritura ----------
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const RENDERER = path.join(HERE, "renderer", "vitra-render");
+const DEFAULT_DIR = process.env.VITRA_HOME || path.join(HOME, "Documents", "Vitra");
+
+function ensureRenderer() {
+  if (fs.existsSync(RENDERER)) return;
+  execFileSync("swiftc", ["-O", "-parse-as-library", path.join(HERE, "..", "Vitra", "Vitra", "BoardModel.swift"),
+    path.join(HERE, "renderer", "main.swift"), "-o", RENDERER], { stdio: "ignore" });
+}
+
+function readBoard(p) { return JSON.parse(fs.readFileSync(path.join(p, "board.json"), "utf8")); }
+
+// Guarda board.json y regenera meta + imágenes con el mismo motor de dibujo que la app
+function saveBoard(p, board) {
+  fs.mkdirSync(p, { recursive: true });
+  fs.writeFileSync(path.join(p, "board.json"), JSON.stringify(board));
+  ensureRenderer();
+  execFileSync(RENDERER, [p], { stdio: ["ignore", "ignore", "pipe"] });
+}
+
+const flat = (pts) => pts.flatMap(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+const COLOR = z.string().regex(/^#[0-9a-fA-F]{6}$/).describe("Color #RRGGBB");
+
+server.registerTool("create_board", {
+  description: "Crea una pizarra .vitra nueva y vacía. Devuelve su ruta.",
+  inputSchema: {
+    name: z.string().describe("Nombre del archivo, sin extensión"),
+    background: z.enum(["clear", "frosted", "dots"]).optional().describe("clear = transparente, frosted = vidrio, dots = blanco con puntos (por defecto)"),
+    width: z.number().min(200).max(4000).optional(), height: z.number().min(200).max(4000).optional(),
+    folder: z.string().optional().describe("Carpeta destino (por defecto ~/Documents/Vitra)"),
+  },
+}, async ({ name, background = "dots", width = 1200, height = 800, folder = DEFAULT_DIR }) => {
+  const p = path.join(folder, name.replace(/[\/:]/g, "-") + ".vitra");
+  if (fs.existsSync(p)) throw new Error(`Ya existe ${p}`);
+  saveBoard(p, { format: "vitra", version: 1, background, width, height, strokes: [] });
+  return text(`Creada: ${p} (${width}×${height}, fondo ${background})`);
+});
+
+server.registerTool("write_text", {
+  description: "Escribe texto a mano alzada en una pizarra (mayúsculas, números, signos, tildes y ñ). Usa \\n para saltos de línea. Si no das x/y, centra el texto.",
+  inputSchema: {
+    name: z.string(), text: z.string().max(2000),
+    x: z.number().optional(), y: z.number().optional().describe("Esquina superior izquierda del texto"),
+    size: z.number().min(8).max(400).optional().describe("Altura de las letras en puntos (48 por defecto)"),
+    color: COLOR.optional(), width: z.number().min(1).max(40).optional().describe("Grosor del trazo"),
+  },
+}, async ({ name, text: t, x, y, size = 48, color, width }) => {
+  const p = resolve(name);
+  const b = readBoard(p);
+  const m = measure(t, size);
+  x ??= (b.width - m.width) / 2; y ??= (b.height - m.height) / 2;
+  color ??= b.background === "dots" ? "#1C1C1E" : "#FFFFFF";
+  width ??= Math.max(2, size / 12);
+  const strokes = textToStrokes(t, { x, y, size, seed: b.strokes.length + 7 });
+  b.strokes.push(...strokes.map((pts) => ({ color: color.toUpperCase(), width, opacity: 1, points: flat(pts) })));
+  saveBoard(p, b);
+  return text(`Escrito en ${path.basename(p)}: ${strokes.length} trazos en (${Math.round(x)},${Math.round(y)}), caja ${Math.round(m.width)}×${Math.round(m.height)}.`);
+});
+
+server.registerTool("add_strokes", {
+  description: "Dibuja trazos libres (líneas, flechas, figuras) en una pizarra. Cada trazo es una polilínea en puntos del lienzo.",
+  inputSchema: {
+    name: z.string(),
+    strokes: z.array(z.object({
+      points: z.array(z.tuple([z.number(), z.number()])).min(1),
+      color: COLOR.optional(), width: z.number().min(1).max(100).optional(),
+      opacity: z.number().min(0.05).max(1).optional().describe("0.35 = marcador"),
+    })).min(1).max(200),
+  },
+}, async ({ name, strokes }) => {
+  const p = resolve(name);
+  const b = readBoard(p);
+  const def = b.background === "dots" ? "#1C1C1E" : "#FFFFFF";
+  for (const s of strokes) {
+    const pts = [];
+    for (const q of s.points) { // subdividir para mantener esquinas nítidas
+      if (pts.length) {
+        const [px, py] = pts[pts.length - 1];
+        const n = Math.max(1, Math.floor(Math.hypot(q[0] - px, q[1] - py) / 4));
+        for (let i = 1; i < n; i++) pts.push([px + (q[0] - px) * i / n, py + (q[1] - py) * i / n]);
+      }
+      pts.push(q);
+    }
+    b.strokes.push({ color: (s.color || def).toUpperCase(), width: s.width ?? 4, opacity: s.opacity ?? 1, points: flat(pts) });
+  }
+  saveBoard(p, b);
+  return text(`Añadidos ${strokes.length} trazos a ${path.basename(p)}.`);
 });
 
 process.on("exit", () => fs.rmSync(TMP, { recursive: true, force: true }));
