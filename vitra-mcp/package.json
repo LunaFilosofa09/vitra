@@ -1,0 +1,13 @@
+{
+  "name": "vitra-mcp",
+  "version": "1.0.0",
+  "description": "Servidor MCP para leer pizarras .vitra gastando pocos tokens",
+  "type": "module",
+  "bin": {
+    "vitra-mcp": "index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}
