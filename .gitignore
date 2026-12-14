@@ -4,3 +4,4 @@ node_modules/
 xcuserdata/
 .DS_Store
 vitra-mcp/renderer/vitra-render
+dist/

@@ -30,17 +30,20 @@ struct Stroke: Identifiable, Codable {
     var rgba: RGBA
     var width: CGFloat
     var opacity: Double
+    /// Figuras geométricas: se dibujan con esquinas vivas en vez de suavizadas.
+    var sharp = false
     var color: Color { rgba.color }
 
-    init(points: [CGPoint], color: Color, width: CGFloat, opacity: Double) {
-        self.points = points; rgba = RGBA(color); self.width = width; self.opacity = opacity
+    init(points: [CGPoint], color: Color, width: CGFloat, opacity: Double, sharp: Bool = false) {
+        self.points = points; rgba = RGBA(color); self.width = width; self.opacity = opacity; self.sharp = sharp
     }
-    enum CodingKeys: String, CodingKey { case color, width, opacity, points }
+    enum CodingKeys: String, CodingKey { case color, width, opacity, points, sharp }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         rgba = try c.decode(RGBA.self, forKey: .color)
         width = try c.decode(CGFloat.self, forKey: .width)
         opacity = try c.decode(Double.self, forKey: .opacity)
+        sharp = try c.decodeIfPresent(Bool.self, forKey: .sharp) ?? false
         let flat = try c.decode([Double].self, forKey: .points)
         points = stride(from: 0, to: flat.count - 1, by: 2).map { CGPoint(x: flat[$0], y: flat[$0 + 1]) }
     }
@@ -49,6 +52,7 @@ struct Stroke: Identifiable, Codable {
         try c.encode(rgba, forKey: .color)
         try c.encode(width, forKey: .width)
         try c.encode(opacity, forKey: .opacity)
+        if sharp { try c.encode(true, forKey: .sharp) }
         // puntos planos [x0,y0,x1,y1,...] redondeados a 0.1
         try c.encode(points.flatMap { [($0.x * 10).rounded() / 10, ($0.y * 10).rounded() / 10] }, forKey: .points)
     }
@@ -97,6 +101,15 @@ enum BoardRenderer {
         return p
     }
 
+    static func sharpPath(for pts: [CGPoint]) -> Path {
+        var p = Path()
+        guard let first = pts.first else { return p }
+        p.move(to: first)
+        if pts.count == 1 { p.addLine(to: first) }
+        for pt in pts.dropFirst() { p.addLine(to: pt) }
+        return p
+    }
+
     static func draw(_ ctx: GraphicsContext, size: CGSize, strokes: [Stroke], dots: Bool) {
         if dots {
             let step: CGFloat = 24, r: CGFloat = 1.3
@@ -110,7 +123,7 @@ enum BoardRenderer {
             ctx.fill(d, with: .color(.black.opacity(0.22)))
         }
         for s in strokes {
-            ctx.stroke(path(for: s.points), with: .color(s.color.opacity(s.opacity)),
+            ctx.stroke(s.sharp ? sharpPath(for: s.points) : path(for: s.points), with: .color(s.color.opacity(s.opacity)),
                        style: StrokeStyle(lineWidth: s.width, lineCap: .round, lineJoin: .round))
         }
     }
@@ -122,6 +135,73 @@ struct StaticBoard: View {
         Canvas { ctx, sz in BoardRenderer.draw(ctx, size: sz, strokes: strokes, dots: bg == .dots) }
             .frame(width: size.width, height: size.height)
             .background(fill ?? .clear)
+    }
+}
+
+// MARK: - Figuras geométricas
+
+enum ShapeKind { case line, arrow, rect, ellipse, triangle, diamond }
+
+enum ShapeBuilder {
+    /// Reparte puntos a lo largo de la polilínea (para que el borrador alcance los lados).
+    private static func densify(_ pts: [CGPoint], step: CGFloat = 6) -> [CGPoint] {
+        guard var prev = pts.first else { return [] }
+        var out = [prev]
+        for p in pts.dropFirst() {
+            let n = max(1, Int((hypot(p.x - prev.x, p.y - prev.y) / step).rounded(.up)))
+            for i in 1...n {
+                let t = CGFloat(i) / CGFloat(n)
+                out.append(CGPoint(x: prev.x + (p.x - prev.x) * t, y: prev.y + (p.y - prev.y) * t))
+            }
+            prev = p
+        }
+        return out
+    }
+
+    /// `constrain` (Shift): cuadrado/círculo perfectos y líneas a múltiplos de 45°.
+    static func points(_ kind: ShapeKind, from a: CGPoint, to rawB: CGPoint, constrain: Bool, width: CGFloat) -> [CGPoint] {
+        var b = rawB
+        let dx = b.x - a.x, dy = b.y - a.y
+        if constrain {
+            switch kind {
+            case .line, .arrow:
+                let len = hypot(dx, dy), ang = (atan2(dy, dx) / (.pi / 4)).rounded() * (.pi / 4)
+                b = CGPoint(x: a.x + cos(ang) * len, y: a.y + sin(ang) * len)
+            default:
+                let side = max(abs(dx), abs(dy))
+                b = CGPoint(x: a.x + (dx < 0 ? -side : side), y: a.y + (dy < 0 ? -side : side))
+            }
+        }
+        let rect = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+        switch kind {
+        case .line:
+            return densify([a, b])
+        case .arrow:
+            let len = hypot(b.x - a.x, b.y - a.y)
+            guard len > 1 else { return [a] }
+            let head = min(max(14, width * 4), len * 0.6)
+            let ang = atan2(b.y - a.y, b.x - a.x), spread = CGFloat.pi / 7
+            let w1 = CGPoint(x: b.x - head * cos(ang - spread), y: b.y - head * sin(ang - spread))
+            let w2 = CGPoint(x: b.x - head * cos(ang + spread), y: b.y - head * sin(ang + spread))
+            return densify([a, b, w1, b, w2])
+        case .rect:
+            return densify([CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
+                            CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY),
+                            CGPoint(x: rect.minX, y: rect.minY)])
+        case .triangle:
+            return densify([CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY),
+                            CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.midX, y: rect.minY)])
+        case .diamond:
+            return densify([CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.midY),
+                            CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.midY),
+                            CGPoint(x: rect.midX, y: rect.minY)])
+        case .ellipse:
+            let n = max(32, min(120, Int((rect.width + rect.height) / 6)))
+            return (0...n).map {
+                let t = 2 * CGFloat.pi * CGFloat($0) / CGFloat(n)
+                return CGPoint(x: rect.midX + rect.width / 2 * cos(t), y: rect.midY + rect.height / 2 * sin(t))
+            }
+        }
     }
 }
 

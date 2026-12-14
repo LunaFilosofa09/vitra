@@ -18,7 +18,7 @@ struct VitraApp: App {
         Window("Vitra", id: "board") {
             BoardView()
                 .background(TransparentWindow())
-                .frame(minWidth: 760, minHeight: 480)
+                .frame(minWidth: 380, minHeight: 480)
         }
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.disabled)

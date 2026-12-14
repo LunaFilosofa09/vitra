@@ -1,0 +1,29 @@
+{
+  "app" : "Vitra",
+  "background" : "dots",
+  "canvas" : {
+    "height" : 750,
+    "width" : 1200
+  },
+  "colors" : [
+    "#1F7AC4",
+    "#222222",
+    "#30A46C",
+    "#333333",
+    "#3B2F8F",
+    "#E5484D",
+    "#F5A524",
+    "#FFD60A"
+  ],
+  "created" : "2026-12-14T07:45:50Z",
+  "files" : {
+    "board.json" : "Trazos vectoriales: points = [x0,y0,x1,y1,...] en puntos del lienzo.",
+    "full.png" : "Imagen en alta resolución (máx 2048 px) para hacer zoom.",
+    "preview.png" : "Imagen de la pizarra (máx 1024 px). Úsala para entender el contenido."
+  },
+  "format" : "vitra",
+  "modified" : "2026-12-14T07:53:58Z",
+  "strokeCount" : 86,
+  "title" : "vitra-demo",
+  "version" : 1
+}

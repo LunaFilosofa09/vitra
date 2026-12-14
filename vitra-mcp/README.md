@@ -1,25 +1,25 @@
 # vitra-mcp
 
-Servidor MCP para que Claude, ChatGPT y otras IAs lean pizarras `.vitra` de la app Vitra gastando pocos tokens.
+An MCP server that lets Claude, ChatGPT and other AIs read `.vitra` boards from the Vitra app while spending very few tokens.
 
-## Herramientas
+## Tools
 
-| Herramienta | Devuelve | Coste aprox. |
+| Tool | Returns | Approx. cost |
 |---|---|---|
-| `list_boards` | Una línea por pizarra (nombre, fecha, trazos, colores, ruta) | ~50 tokens/pizarra |
-| `get_board` | JPEG comprimido (512 / 768 / 1024 px) | ~350 / 800 / 1400 tokens |
-| `zoom` | Recorte en alta resolución de una zona | ~300–800 tokens |
-| `get_vectors` | SVG simplificado (Douglas-Peucker) | Depende del dibujo |
-| `create_board` | Crea una pizarra vacía en `~/Documents/Vitra` (o `VITRA_HOME`) | Escribe |
-| `write_text` | Escribe texto a mano alzada (mayúsculas, números, signos, ñ) | Escribe |
-| `add_strokes` | Dibuja trazos libres: líneas, flechas, figuras | Escribe |
+| `list_boards` | One line per board (name, date, strokes, colors, path) | ~50 tokens/board |
+| `get_board` | Compressed JPEG (512 / 768 / 1024 px) | ~350 / 800 / 1400 tokens |
+| `zoom` | High-resolution crop of an area | ~300–800 tokens |
+| `get_vectors` | Simplified SVG (Douglas-Peucker) | Depends on the drawing |
+| `create_board` | Creates an empty board in `~/Documents/Vitra` (or `VITRA_HOME`) | Writes |
+| `write_text` | Writes hand-drawn text (capitals, digits, punctuation, ñ) | Writes |
+| `add_strokes` | Draws free strokes: lines, arrows, shapes | Writes |
 
-Las herramientas que escriben regeneran las imágenes con `renderer/vitra-render`. Es un pequeño binario de Swift que usa el mismo motor de dibujo que la app, y se compila solo la primera vez si no existe.
+Tools that write regenerate the images with `renderer/vitra-render`, a small Swift binary that uses the same drawing engine as the app. It is built automatically the first time if it doesn't exist.
 
-Busca pizarras con Spotlight y en Documentos, Escritorio, Descargas e iCloud Drive.
-Para añadir más carpetas: `VITRA_DIRS=/ruta/uno:/ruta/dos`.
+Boards are found via Spotlight and in Documents, Desktop, Downloads and iCloud Drive.
+To add more folders: `VITRA_DIRS=/path/one:/path/two`.
 
-## Instalar
+## Install
 
 ```bash
 npm install
@@ -27,22 +27,22 @@ npm install
 
 **Claude Code**
 ```bash
-claude mcp add vitra -s user -- node /RUTA/A/vitra-mcp/index.js
+claude mcp add vitra -s user -- node /PATH/TO/vitra-mcp/index.js
 ```
 
 **Claude Desktop** (`~/Library/Application Support/Claude/claude_desktop_config.json`)
 ```json
-{ "mcpServers": { "vitra": { "command": "node", "args": ["/RUTA/A/vitra-mcp/index.js"] } } }
+{ "mcpServers": { "vitra": { "command": "node", "args": ["/PATH/TO/vitra-mcp/index.js"] } } }
 ```
 
-**ChatGPT**: los conectores MCP de ChatGPT necesitan un servidor HTTP remoto; este funciona por stdio en local.
-Mientras tanto, arrastra el `preview.png` de dentro del `.vitra` al chat (clic derecho → Mostrar contenido del paquete).
+**ChatGPT**: ChatGPT's MCP connectors need a remote HTTP server; this one runs locally over stdio.
+In the meantime, drag the `preview.png` from inside the `.vitra` into the chat (right-click → Show Package Contents).
 
-## Formato `.vitra`
+## Vitra format
 
-Es una carpeta (paquete de macOS):
+A `.vitra` is a folder (macOS package):
 
-- `board.json`: trazos `{color:"#RRGGBB", width, opacity, points:[x0,y0,x1,y1,…]}`
-- `meta.json`: título, fechas, fondo, tamaño del lienzo, número de trazos, colores
-- `preview.png`: lado mayor de 1024 px, para que las IAs entiendan el dibujo
-- `full.png`: lado mayor de 2048 px, para hacer zoom
+- `board.json`: strokes `{color:"#RRGGBB", width, opacity, points:[x0,y0,x1,y1,…], sharp?}` (`sharp` = hard corners, used for shapes)
+- `meta.json`: title, dates, background, canvas size, stroke count, colors
+- `preview.png`: longest side 1024 px, so AIs can understand the drawing
+- `full.png`: longest side 2048 px, for zooming
